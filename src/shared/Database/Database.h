@@ -281,6 +281,8 @@ class Database
 
         bool HasAsyncQuery();
 
+        size_t GetDelayQueueSize();
+
         void AddToSerialDelayQueue(SqlOperation* op);
 
         // Frees data, cancels scheduled queries, closes connection

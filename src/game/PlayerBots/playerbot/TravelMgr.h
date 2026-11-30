@@ -60,6 +60,15 @@ namespace ai
 		bool IsInRaid() const { return groupSize > 5; }
 		bool IsInGroup() const { return groupSize > 1 && groupSize <= 5; }
 		uint32 GetMoney() const { return money; }
+#ifdef GenerateBotTests
+		void SetProbeLevel(uint32 newLevel) { level = newLevel; }
+		void SetProbeTeam(Team newTeam) { team = newTeam; }
+		void SetProbePosition(const WorldPosition& newPosition) { position = newPosition; }
+		void SetProbeGroupSize(uint8 newSize) { groupSize = newSize; }
+		void SetProbeMoney(uint32 newMoney) { money = newMoney; }
+		void SetProbeBoolValue(const std::string& valueName, bool value) { if (boolValues.find(valueName) != boolValues.end()) boolValues[valueName] = value; }
+		void SetProbeUint32Value(const std::string& valueName, uint32 value) { if (uint32Values.find(valueName) != uint32Values.end()) uint32Values[valueName] = value; }
+#endif
 
 		bool HasFocusQuest() const {return !focusList.empty();}
 		bool IsFocusQuest(uint32 questId) const { return focusList.find(questId) != focusList.end(); }
@@ -481,8 +490,9 @@ namespace ai
 		void AddBadMmap(uint32 mapId, int x, int y) { badMmap.push_back(std::make_tuple(mapId, x, y)); }
 		bool IsBadMmap(uint32 mapId, int x, int y) const { return std::find(badMmap.begin(), badMmap.end(), std::make_tuple(mapId, x, y)) != badMmap.end(); }
 
-		int32 GetAreaLevel(uint32 area_id);
+        int32 GetAreaLevel(uint32 area_id);
 		void LoadAreaLevels();
+		std::string GetCacheCensus() const;
 	private:
 		void Clear();
 		void SetMobAvoidAreaMap(uint32 mapId);

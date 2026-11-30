@@ -146,5 +146,11 @@ template <class T, class LockType, typename StorageType=std::deque<T> >
             std::unique_lock<LockType> g(this->_lock);
             return _queue.empty();
         }
+
+        size_t size()
+        {
+            std::unique_lock<LockType> g(this->_lock);
+            return _queue.size();
+        }
 };
 #endif

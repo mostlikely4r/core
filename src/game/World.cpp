@@ -73,6 +73,7 @@
 #include "PlayerBotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomPlayerbotMgr.h"
+#include "playerbot/LongRunMonitor.h"
 #include "ZoneScriptMgr.h"
 #include "CharacterDatabaseCache.h"
 #include "CreatureGroups.h"
@@ -2039,6 +2040,8 @@ void World::ProcessAsyncPackets()
 // Update the World !
 void World::Update(uint32 diff)
 {
+    uint32 const longRunUpdateStart = WorldTimer::getMSTime();
+
     m_currentMSTime = WorldTimer::getMSTime();
     m_currentTime = std::chrono::time_point_cast<std::chrono::milliseconds>(Clock::now());
 
@@ -2097,10 +2100,12 @@ void World::Update(uint32 diff)
     {
         m_timers[WUPDATE_AUCTIONS].Reset();
 
+        uint32 auctionTime = WorldTimer::getMSTime();
         sAuctionHouseBotMgr.Update();
         sAuctionHouseBot.Update();
         // Handle expired auctions
         sAuctionMgr.Update();
+        sLongRunMonitor.AddSection(LONGRUN_SECTION_AUCTIONS, WorldTimer::getMSTimeDiffToNow(auctionTime));
     }
 
     {
@@ -2113,6 +2118,7 @@ void World::Update(uint32 diff)
         uint32 updateSessionsTime = WorldTimer::getMSTime();
         UpdateSessions(diff);
         updateSessionsTime = WorldTimer::getMSTimeDiffToNow(updateSessionsTime);
+        sLongRunMonitor.AddSection(LONGRUN_SECTION_SESSIONS, updateSessionsTime);
         if (getConfig(CONFIG_UINT32_PERFLOG_SLOW_SESSIONS_UPDATE) && updateSessionsTime > getConfig(CONFIG_UINT32_PERFLOG_SLOW_SESSIONS_UPDATE))
             sLog.Out(LOG_PERFORMANCE, LOG_LVL_MINIMAL, "Update sessions: %ums", updateSessionsTime);
 
@@ -2170,6 +2176,7 @@ void World::Update(uint32 diff)
         job.wait();
 
     updateMapSystemTime = WorldTimer::getMSTimeDiffToNow(updateMapSystemTime);
+    sLongRunMonitor.AddSection(LONGRUN_SECTION_MAP_SYSTEM, updateMapSystemTime);
     if (getConfig(CONFIG_UINT32_PERFLOG_SLOW_MAPSYSTEM_UPDATE) && updateMapSystemTime > getConfig(CONFIG_UINT32_PERFLOG_SLOW_MAPSYSTEM_UPDATE))
         sLog.Out(LOG_PERFORMANCE, LOG_LVL_MINIMAL, "Update map system: %ums [%ums for async]", updateMapSystemTime, WorldTimer::getMSTimeDiffToNow(asyncWaitBegin));
 
@@ -2184,6 +2191,7 @@ void World::Update(uint32 diff)
     uint32 asyncQueriesTime = WorldTimer::getMSTime();
     UpdateResultQueue();
     asyncQueriesTime = WorldTimer::getMSTimeDiffToNow(asyncQueriesTime);
+    sLongRunMonitor.AddSection(LONGRUN_SECTION_ASYNC_QUERIES, asyncQueriesTime);
     if (getConfig(CONFIG_UINT32_PERFLOG_SLOW_ASYNC_QUERIES) && asyncQueriesTime > getConfig(CONFIG_UINT32_PERFLOG_SLOW_ASYNC_QUERIES))
         sLog.Out(LOG_PERFORMANCE, LOG_LVL_MINIMAL, "Update async queries: %ums", asyncQueriesTime);
 
@@ -2221,10 +2229,12 @@ void World::Update(uint32 diff)
         m_MaintenanceTimeChecker -= diff;
 
     // Update PlayerBotMgr
+    uint32 botManagerTime = WorldTimer::getMSTime();
     sPlayerBotMgr.Update(diff);
     // Update Playerbots
     sRandomPlayerbotMgr.UpdateAI(diff);
     sRandomPlayerbotMgr.UpdateSessions(diff);
+    sLongRunMonitor.AddSection(LONGRUN_SECTION_BOT_MANAGER, WorldTimer::getMSTimeDiffToNow(botManagerTime));
     // Update AutoBroadcast
     sAutoBroadCastMgr.Update(diff);
     // Update ban list if necessary
@@ -2242,7 +2252,13 @@ void World::Update(uint32 diff)
 
     //cleanup unused GridMap objects as well as VMaps
     if (getConfig(CONFIG_BOOL_CLEANUP_TERRAIN))
+    {
+        uint32 terrainTime = WorldTimer::getMSTime();
         sTerrainMgr.Update(diff);
+        sLongRunMonitor.AddSection(LONGRUN_SECTION_TERRAIN, WorldTimer::getMSTimeDiffToNow(terrainTime));
+    }
+
+    sLongRunMonitor.Update(diff, WorldTimer::getMSTimeDiffToNow(longRunUpdateStart));
 }
 
 void World::SendGlobalMessage(WorldPacket const* binaryPacket, WorldSession const* self, uint32 team)

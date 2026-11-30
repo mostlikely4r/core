@@ -54,6 +54,7 @@
 #include "TemporarySummon.h"
 #include "GuardMgr.h"
 #include "Utilities/Random.h"
+#include "playerbot/MemoryMonitor.h"
 
 uint32 CreatureData::GetRandomRespawnTime() const
 {
@@ -263,10 +264,14 @@ Creature::Creature(CreatureSubtype subtype) :
 {
     m_regenTimer = 200;
     m_valuesCount = UNIT_END;
+
+    sMemoryMonitor.Count(CreatureCounterType(subtype), 1);
 }
 
 Creature::~Creature()
 {
+    sMemoryMonitor.Count(CreatureCounterType(m_subtype), -1);
+
     Unit::CleanupsBeforeDelete();
 
     m_vendorItemCounts.clear();

@@ -69,6 +69,10 @@ namespace ai
             return valueContexts.GetCreated();
         }
 
+        uint32 CreatedValueCount() { return valueContexts.GetCreatedCount(); }
+        uint32 CreatedTriggerCount() { return triggerContexts.GetCreatedCount(); }
+        uint32 CreatedActionCount() { return actionContexts.GetCreatedCount(); }
+
         void GetSupportedStrategies(std::set<std::string>& strategies)
         {
             return strategyContexts.GetSupportedKeys(strategies);

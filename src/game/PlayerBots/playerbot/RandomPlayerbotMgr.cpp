@@ -12,9 +12,11 @@
 #include "Player.h"
 #include "Map.h"
 #include "MapManager.h"
+#include "MoveMap.h"
 #include "playerbot/AiFactory.h"
 #include "PlayerbotCommandServer.h"
 #include "MemoryMonitor.h"
+#include "LongRunMonitor.h"
 
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -176,6 +178,10 @@ public:
     double calculate(double setpoint, double pv);
     void adjust(double Kp, double Ki, double Kd) { _Kp = Kp; _Ki = Ki; _Kd = Kd; }
     void reset() { _integral = 0; }
+    double GetP() const { return _pOut; }
+    double GetI() const { return _iOut; }
+    double GetD() const { return _dOut; }
+    double GetOutput() const { return _output; }
 
 private:
     double _dt;
@@ -186,6 +192,10 @@ private:
     double _Kd;
     double _pre_error;
     double _integral;
+    double _pOut = 0.0;
+    double _iOut = 0.0;
+    double _dOut = 0.0;
+    double _output = 0.0;
 };
 
 
@@ -204,6 +214,22 @@ void botPID::reset()
 double botPID::calculate(double setpoint, double pv)
 {
     return pimpl->calculate(setpoint, pv);
+}
+double botPID::GetP() const
+{
+    return pimpl->GetP();
+}
+double botPID::GetI() const
+{
+    return pimpl->GetI();
+}
+double botPID::GetD() const
+{
+    return pimpl->GetD();
+}
+double botPID::GetOutput() const
+{
+    return pimpl->GetOutput();
 }
 botPID::~botPID()
 {
@@ -246,6 +272,11 @@ double botPIDImpl::calculate(double setpoint, double pv)
 
     // Calculate total output
     double output = Pout + Iout + Dout;
+
+    _pOut = Pout;
+    _iOut = Iout;
+    _dOut = Dout;
+    _output = output;
 
     // Restrict to max/min
     if (output > _max)
@@ -624,6 +655,7 @@ void RandomPlayerbotMgr::LogPlayerLocation()
     if (sPlayerbotAIConfig.hasLog("transport.csv"))
     {
         sPlayerbotAIConfig.openLog("transport.csv", "w");
+        sPlayerbotAIConfig.log("transport.csv", "ts,name,entry,point,o,mapId,guid,passengers");
         for (auto& [mapId, map] : sMapMgr.Maps())
         {
             for (auto& transport : WorldPosition(map->GetId(), 1, 1).getTransports())
@@ -641,9 +673,12 @@ void RandomPlayerbotMgr::LogPlayerLocation()
                 out << transport->GetEntry() << ",";
                 out << std::fixed << std::setprecision(2);
                 WorldPosition(transport).printWKT(out);
-                out << transport->GetOrientation();
+                out << transport->GetOrientation() << ",";
+                out << transport->GetMapId() << ",";
+                out << transport->GetGUIDLow() << ",";
+                out << transport->GetPassengers().size();
 
-                sPlayerbotAIConfig.log("transport.csv", out.str().c_str());
+                sPlayerbotAIConfig.log("transport.csv", "%s", out.str().c_str());
             }
         }
     }
@@ -652,8 +687,29 @@ void RandomPlayerbotMgr::LogPlayerLocation()
 void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
 {
 #ifdef MEMORY_MONITOR
-    sMemoryMonitor.Print();
-    sMemoryMonitor.LogCount(sConfig.GetStringDefault("LogsDir", "") + "/" + "memory.csv");
+    static uint32 lastMemorySample = 0;
+    if (!lastMemorySample || WorldTimer::getMSTimeDiff(lastMemorySample, WorldTimer::getMSTime()) >= 60000)
+    {
+        lastMemorySample = WorldTimer::getMSTime();
+        std::string logsDir = sConfig.GetStringDefault("LogsDir", "");
+        sMemoryMonitor.LogCount((logsDir.empty() ? std::string() : logsDir + "/") + "memory.csv");
+    }
+
+    sMemoryMonitor.SampleDiagnostics();
+#endif
+
+#ifdef GenerateBotTests
+    if (sPlayerbotAIConfig.startupRunTestsPending)
+    {
+        sPlayerbotAIConfig.startupRunTestsPending = false;
+
+        for (const std::string& runTestParam : sPlayerbotAIConfig.startupRunTests)
+        {
+            std::list<std::string> messages = HandlePlayerbotCommand("runtest " + runTestParam, nullptr, SEC_PLAYER);
+            for (const std::string& message : messages)
+                sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "[Config RunTest] %s", message.c_str());
+        }
+    }
 #endif
 
 #ifdef GenerateBotTests
@@ -1116,23 +1172,38 @@ void RandomPlayerbotMgr::ScaleBotActivity()
 
     uint32 currentDiff = sWorld.GetCurrentDiff();
 
-    float activityPercentageMod = pid.calculate(wantedDiff, currentDiff);
+    float activityPercentageMod = 0.0f;
+    float activityPercentageBeforeClamp = previousActivityPercentage;
+    float activityPercentage = previousActivityPercentage;
 
-    float activityPercentage = activityPercentageMod + 50.0f;
-
-    //Cap the percentage between 0 and 100.
-    activityPercentage = std::max(0.0f, std::min(100.0f, activityPercentage));
-
-    //Clamp rate of change to prevent sudden activity spikes.
-    float maxDelta = sPlayerbotAIConfig.maxActivityRatePerTick;
-    if (maxDelta > 0.0f)
+    if (sLongRunMonitor.HasActivityOverride())
     {
-        float delta = activityPercentage - previousActivityPercentage;
-        delta = std::max(-maxDelta, std::min(maxDelta, delta));
-        activityPercentage = previousActivityPercentage + delta;
+        activityPercentage = sLongRunMonitor.GetActivityOverride();
+        activityPercentageBeforeClamp = activityPercentage;
+    }
+    else
+    {
+        activityPercentageMod = pid.calculate(wantedDiff, currentDiff);
+        activityPercentage = activityPercentageMod + 50.0f;
+        activityPercentageBeforeClamp = activityPercentage;
+
+        //Cap the percentage between 0 and 100.
+        activityPercentage = std::max(0.0f, std::min(100.0f, activityPercentage));
+
+        //Clamp rate of change to prevent sudden activity spikes.
+        float maxDelta = sPlayerbotAIConfig.maxActivityRatePerTick;
+        if (maxDelta > 0.0f)
+        {
+            float delta = activityPercentage - previousActivityPercentage;
+            delta = std::max(-maxDelta, std::min(maxDelta, delta));
+            activityPercentage = previousActivityPercentage + delta;
+        }
     }
 
     setActivityPercentage(activityPercentage);
+
+    sLongRunMonitor.OnActivitySample(wantedDiff, (float)pid.GetP(), (float)pid.GetI(), (float)pid.GetD(),
+        (float)pid.GetOutput(), activityPercentageBeforeClamp, activityPercentage);
 
     if (sPlayerbotAIConfig.continentInstancedActivityScaling)
     {
@@ -1205,9 +1276,9 @@ void RandomPlayerbotMgr::ScaleBotActivity()
         std::ostringstream out;
         out << sWorld.GetCurrentMSTime() << ", ";
 
+        out << sWorld.GetCurrentDiff() << ",";
         out << sWorld.GetAverageDiff() << ",";
-        out << sWorld.GetAverageDiff() << ",";
-        out << sWorld.GetAverageDiff() << ",";
+        out << wantedDiff << ",";
         out << virtualMemUsedByMe << ",";
         out << activityPercentage << ",";
         out << activityPercentageMod << ",";
@@ -1251,7 +1322,7 @@ void RandomPlayerbotMgr::ScaleBotActivity()
         out << GetMetricDelta(botPerformanceMetrics["gold"]) * 12 * 60 << ",";
         out << totalGearscore << ",";
         out << GetMetricDelta(botPerformanceMetrics["gearscore"]) * 12 * 60 << ",";
-        //out << CharacterDatabase.m_threadBody->m_sqlQueue.size();
+        out << CharacterDatabase.GetDelayQueueSize();
 
         sPlayerbotAIConfig.log("activity_pid.csv", out.str().c_str());
     }
@@ -3900,6 +3971,9 @@ bool RandomPlayerbotMgr::HandlePlayerbotConsoleCommand(ChatHandler* handler, cha
     handlers["clean map"] = &RandomPlayerbotMgr::HandleConsoleCleanMap;
     handlers["login debug"] = &RandomPlayerbotMgr::HandleConsoleLoginDebug;
     handlers["cpu"] = &RandomPlayerbotMgr::HandleConsoleCpu;
+    handlers["mem"] = &RandomPlayerbotMgr::HandleConsoleMem;
+    handlers["grid"] = &RandomPlayerbotMgr::HandleConsoleGrid;
+    handlers["activity"] = &RandomPlayerbotMgr::HandleConsoleActivity;
 #ifdef GenerateBotTests
     handlers["travelsample"] = &RandomPlayerbotMgr::HandleConsoleTravelSample;
     handlers["traveltrace"] = &RandomPlayerbotMgr::HandleConsoleTravelTrace;
@@ -4814,6 +4888,18 @@ float RandomPlayerbotMgr::GetMetricDelta(botPerformanceMetric& metric) const
     return deltaMetric / metric.size();
 }
 
+std::pair<uint32, uint32> RandomPlayerbotMgr::GetPerformanceMetricCensus()
+{
+    uint32 keys = (uint32)botPerformanceMetrics.size();
+    uint32 entries = 0;
+
+    for (auto const& metric : botPerformanceMetrics)
+        for (auto const& botMetric : metric.second)
+            entries += (uint32)botMetric.second.size();
+
+    return std::make_pair(keys, entries);
+}
+
 std::string RandomPlayerbotMgr::GetCommandTexts(const std::string& command)
 {
     auto texts = GetCommandTexts();
@@ -5064,6 +5150,43 @@ std::list<std::string> RandomPlayerbotMgr::HandleConsolePid(std::string param)
 
     std::string msg = "Pid set to p:" + std::to_string(stof(pid[0])) + " i:" + std::to_string(stof(pid[1])) + " d:" + std::to_string(stof(pid[2]));
     messages.push_back(msg);
+    return messages;
+}
+
+std::list<std::string> RandomPlayerbotMgr::HandleConsoleActivity(std::string param)
+{
+    std::list<std::string> messages;
+
+    std::string value = param;
+
+    if (value.empty() || value == "status")
+    {
+        std::ostringstream out;
+        out << std::fixed << std::setprecision(1);
+        out << "activity: " << getActivityPercentage() << "%";
+        out << (sLongRunMonitor.HasActivityOverride() ? " override (PID frozen)" : " auto (PID active)");
+        out << " pid p=" << pid.GetP() << " i=" << pid.GetI() << " d=" << pid.GetD() << " out=" << pid.GetOutput();
+        messages.push_back(out.str());
+        return messages;
+    }
+
+    if (value == "auto")
+    {
+        sLongRunMonitor.SetActivityOverride(-1.0f);
+        messages.push_back("activity override off, PID resumes from its frozen state");
+        return messages;
+    }
+
+    float percentage = (float)atof(value.c_str());
+    percentage = std::max(0.0f, std::min(100.0f, percentage));
+
+    sLongRunMonitor.SetActivityOverride(percentage);
+    setActivityPercentage(percentage);
+
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(1);
+    out << "activity held at " << percentage << "% until 'activity auto'";
+    messages.push_back(out.str());
     return messages;
 }
 
@@ -5529,6 +5652,249 @@ std::list<std::string> RandomPlayerbotMgr::HandleConsoleCpu(std::string param)
     messages.push_back(ss.str());
     return messages;
 }
+
+static std::string GridWatchCounters(char const* label)
+{
+    std::ostringstream out;
+    out << label << ": creature=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_CREATURE_GENERIC)
+        << " pet=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_CREATURE_PET)
+        << " totem=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_CREATURE_TOTEM)
+        << " temp=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_CREATURE_TEMP_SUMMON)
+        << " gameobject=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_GAMEOBJECT)
+        << " gridmap=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_GRIDMAP)
+        << " private=" << (sMemoryMonitor.GetPrivateUsage() / 1048576) << "MB";
+    return out.str();
+}
+
+static float GridWatchWorld(uint32 grid)
+{
+    return ((float)grid - CENTER_GRID_ID) * SIZE_OF_GRIDS + CENTER_GRID_OFFSET;
+}
+
+std::list<std::string> RandomPlayerbotMgr::HandleConsoleMem(std::string param)
+{
+    std::list<std::string> messages;
+    std::ostringstream out;
+
+    out << "mem counters: creature=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_CREATURE_GENERIC)
+        << " pet=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_CREATURE_PET)
+        << " totem=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_CREATURE_TOTEM)
+        << " temp=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_CREATURE_TEMP_SUMMON)
+        << " gameobject=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_GAMEOBJECT)
+        << " gridmap=" << sMemoryMonitor.GetCount(OBJECT_COUNTER_GRIDMAP);
+    messages.push_back(out.str());
+
+    uint64 privateBytes = sMemoryMonitor.GetPrivateUsage();
+    uint32 regions = 0;
+    uint64 regionBytes = 0;
+#if PLATFORM == PLATFORM_WINDOWS
+    SYSTEM_INFO systemInfo;
+    GetSystemInfo(&systemInfo);
+    uintptr_t address = (uintptr_t)systemInfo.lpMinimumApplicationAddress;
+    uintptr_t maxAddress = (uintptr_t)systemInfo.lpMaximumApplicationAddress;
+    MEMORY_BASIC_INFORMATION memoryInfo;
+    while (address < maxAddress)
+    {
+        if (!VirtualQuery((LPCVOID)address, &memoryInfo, sizeof(memoryInfo)))
+            break;
+
+        if (memoryInfo.State == MEM_COMMIT && memoryInfo.Type == MEM_PRIVATE)
+        {
+            ++regions;
+            regionBytes += memoryInfo.RegionSize;
+        }
+
+        address += (uintptr_t)memoryInfo.RegionSize;
+    }
+#endif
+
+    out.str("");
+    out << "mem heap: private=" << (privateBytes / 1048576) << "MB regions=" << regions
+        << " regionMB=" << (regionBytes / 1048576)
+        << " avgRegionKB=" << (regions ? (regionBytes / regions / 1024) : 0);
+    messages.push_back(out.str());
+
+    MMAP::MMapManager* mmapManager = MMAP::MMapFactory::createOrGetMMapManager();
+
+    uint32 vmapTiles = 0;
+    uint32 mmapModels = 0;
+    uint32 vmapMaps = 0;
+    uint32 vmapModels = 0;
+
+    out.str("");
+    out << "mem engine: mmapMaps=" << (mmapManager ? mmapManager->getLoadedMapsCount() : 0)
+        << " mmapTiles=" << (mmapManager ? mmapManager->getLoadedTilesCount() : 0)
+        << " mmapModels=" << mmapModels
+        << " vmapMaps=" << vmapMaps
+        << " vmapModels=" << vmapModels
+        << " vmapTiles=" << vmapTiles;
+    messages.push_back(out.str());
+
+    messages.push_back(sTravelMgr.GetCacheCensus());
+
+    uint32 eventBots = 0;
+    uint32 events = 0;
+    for (auto& botEvents : eventCache)
+    {
+        ++eventBots;
+        events += botEvents.second.size();
+    }
+
+    out.str("");
+    out << "mem module: eventBots=" << eventBots << " events=" << events
+        << " ahMirror=" << ahMirror.size()
+        << " locsPerLevel=" << locsPerLevelCache.size()
+        << " rpgLocs=" << rpgLocsCache.size()
+        << " rpgLocsLevel=" << rpgLocsCacheLevel.size()
+        << " battleMasters=" << BattleMastersCache.size()
+        << " lfg=" << LfgDungeons.size()
+        << " dbDelay=" << databaseDelay.size()
+        << " needBots=" << NeedBots.size()
+        << " bgBots=" << BgBots.size()
+        << " visualBots=" << VisualBots.size()
+        << " bgPlayers=" << BgPlayers.size()
+        << " arenaBots=" << ArenaBots.size()
+        << " rating=" << Rating.size()
+        << " supporters=" << Supporters.size();
+    messages.push_back(out.str());
+
+    return messages;
+}
+
+std::list<std::string> RandomPlayerbotMgr::HandleConsoleGrid(std::string param)
+{
+    std::list<std::string> messages;
+
+    std::vector<std::string> args;
+    for (auto& arg : Qualified::getMultiQualifiers(param, " "))
+        if (!arg.empty())
+            args.push_back(arg);
+
+    if (args.empty() || args[0] == "status")
+    {
+        messages.push_back(GridWatchCounters("grid status"));
+        uint32 mapId = args.size() > 1 ? (uint32)atoi(args[1].c_str()) : 0;
+        if (Map* map = sMapMgr.FindMap(mapId, 0))
+        {
+            uint32 loaded = 0;
+            uint32 minX = MAX_NUMBER_OF_GRIDS, maxX = 0, minY = MAX_NUMBER_OF_GRIDS, maxY = 0;
+            for (uint32 gx = 0; gx < MAX_NUMBER_OF_GRIDS; ++gx)
+                for (uint32 gy = 0; gy < MAX_NUMBER_OF_GRIDS; ++gy)
+                    if (map->IsLoaded(GridWatchWorld(gx), GridWatchWorld(gy)))
+                    {
+                        ++loaded;
+                        minX = std::min(minX, gx);
+                        maxX = std::max(maxX, gx);
+                        minY = std::min(minY, gy);
+                        maxY = std::max(maxY, gy);
+                    }
+            messages.push_back("grid status: map " + std::to_string(mapId) + " loaded grids=" + std::to_string(loaded) +
+                (loaded ? " X " + std::to_string(minX) + "-" + std::to_string(maxX) + " Y " + std::to_string(minY) + "-" + std::to_string(maxY) : ""));
+        }
+        else
+            messages.push_back("grid status: map " + std::to_string(mapId) + " not found");
+        return messages;
+    }
+
+    if (args.size() < 4 || (args[0] != "load" && args[0] != "unload" && args[0] != "cycle"))
+    {
+        messages.push_back("Usage: grid status [map] | grid load <map> <gx> <gy> [n] | grid unload <map> <gx> <gy> [n] | grid cycle <map> <gx> <gy> [n]");
+        return messages;
+    }
+
+    uint32 mapId = (uint32)atoi(args[1].c_str());
+    uint32 startX = (uint32)atoi(args[2].c_str());
+    uint32 startY = (uint32)atoi(args[3].c_str());
+    uint32 count = args.size() > 4 ? (uint32)atoi(args[4].c_str()) : 1;
+    if (!count)
+        count = 1;
+    if (count > MAX_NUMBER_OF_GRIDS)
+        count = MAX_NUMBER_OF_GRIDS;
+
+    Map* map = sMapMgr.FindMap(mapId, 0);
+    if (!map)
+    {
+        messages.push_back("grid: map " + std::to_string(mapId) + " not found");
+        return messages;
+    }
+
+    messages.push_back("grid " + args[0] + ": map " + std::to_string(mapId) + " from " + std::to_string(startX) + "," + std::to_string(startY) + " n=" + std::to_string(count));
+    messages.push_back(GridWatchCounters("grid start"));
+
+    if (args[0] == "load" || args[0] == "cycle")
+    {
+        uint32 loaded = 0;
+        for (uint32 i = 0; i < count; ++i)
+        {
+            uint32 gx = startX + (i % 8);
+            uint32 gy = startY + (i / 8);
+            if (gx >= MAX_NUMBER_OF_GRIDS || gy >= MAX_NUMBER_OF_GRIDS)
+                break;
+
+            float wx = GridWatchWorld(gx);
+            float wy = GridWatchWorld(gy);
+            if (map->IsLoaded(wx, wy))
+                continue;
+
+            CellPair cellPair = MaNGOS::ComputeCellPair(wx, wy);
+            Cell cell(cellPair);
+            map->LoadGrid(cell, true);
+            ++loaded;
+        }
+        messages.push_back("grid load: loaded " + std::to_string(loaded));
+        messages.push_back(GridWatchCounters("grid after load"));
+    }
+
+    if (args[0] == "unload" || args[0] == "cycle")
+    {
+        uint32 unloaded = 0;
+        for (uint32 i = 0; i < count; ++i)
+        {
+            uint32 gx = startX + (i % 8);
+            uint32 gy = startY + (i / 8);
+            if (gx >= MAX_NUMBER_OF_GRIDS || gy >= MAX_NUMBER_OF_GRIDS)
+                break;
+            if (!map->IsLoaded(GridWatchWorld(gx), GridWatchWorld(gy)))
+                continue;
+            if (map->UnloadGrid(gx, gy, false))
+                ++unloaded;
+        }
+        messages.push_back("grid unload: unloaded " + std::to_string(unloaded));
+        messages.push_back(GridWatchCounters("grid after unload"));
+    }
+
+    return messages;
+}
+
+#ifdef GenerateBotTests
+std::list<std::string> RandomPlayerbotMgr::HandleConsoleTravelSample(std::string param)
+{
+    std::list<std::string> messages;
+
+    std::vector<std::string> parts = Qualified::getMultiQualifiers(param, " ");
+    if (parts.empty())
+    {
+        messages.push_back("usage: travelsample <bot> <levels> <purposes> [runs]");
+        return messages;
+    }
+
+    Player* bot = sObjectAccessor.FindPlayerByName(parts[0].c_str());
+    if (!bot || !bot->GetPlayerbotAI())
+    {
+        messages.push_back("travelsample: bot not found: " + parts[0]);
+        return messages;
+    }
+
+    size_t nameLen = parts[0].size();
+    std::string rest = param.size() > nameLen + 1 ? param.substr(nameLen + 1) : "";
+    return TravelProbe::HandleTravelSample(bot, rest);
+}
+
+std::list<std::string> RandomPlayerbotMgr::HandleConsoleTravelTrace(std::string param)
+{
+    return TravelProbe::HandleTravelTrace(param);
+}
+#endif
 
 std::list<std::string> RandomPlayerbotMgr::HandleConsoleCleanMap(std::string param)
 {

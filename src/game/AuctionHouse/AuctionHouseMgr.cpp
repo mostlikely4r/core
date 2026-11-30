@@ -522,6 +522,16 @@ void AuctionHouseMgr::Update()
         itr->Update();
 }
 
+uint32 AuctionHouseMgr::GetTotalAuctionCount()
+{
+    uint32 count = 0;
+
+    for (const auto& itr : m_vRealAuctionHouses)
+        count += itr->GetCount();
+
+    return count;
+}
+
 uint32 AuctionHouseMgr::GetAuctionHouseTeam(AuctionHouseEntry const* house)
 {
     // auction houses have faction field pointing to PLAYER,* factions,

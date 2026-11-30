@@ -52,6 +52,8 @@ class SqlDelayThread
         bool Delay(SqlOperation* sql) { m_sqlQueue.add(sql); return true; }
         void addSerialOperation(SqlOperation *op);
         bool HasAsyncQuery();
+        size_t GetQueueSize() { return m_sqlQueue.size(); }
+        size_t GetSerialQueueSize() { return m_serialDelayQueue.size(); }
 
         virtual void Stop();                                // Stop event
         void run();                                         // Main Thread loop

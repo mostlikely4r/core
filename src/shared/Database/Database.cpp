@@ -296,6 +296,17 @@ SqlConnection* Database::getQueryConnection()
     return m_pQueryConnections[nCount % m_nQueryConnPoolSize];
 }
 
+size_t Database::GetDelayQueueSize()
+{
+    size_t total = m_delayQueue ? m_delayQueue->size() : 0;
+
+    for (auto const& body : m_threadsBodies)
+        if (body)
+            total += body->GetQueueSize() + body->GetSerialQueueSize();
+
+    return total;
+}
+
 void Database::Ping()
 {
     std::string const sql = "SELECT 1";

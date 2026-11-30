@@ -263,6 +263,8 @@ namespace ai
             return keys;
         }
 
+        uint32 GetCreatedCount() { return (uint32)created.size(); }
+
     protected:
         std::map<std::string, T*> created;
         bool shared;
@@ -365,6 +367,16 @@ namespace ai
                     result.insert(*j);
             }
             return result;
+        }
+
+        uint32 GetCreatedCount()
+        {
+            uint32 count = 0;
+
+            for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
+                count += (*i)->GetCreatedCount();
+
+            return count;
         }
 
         void Erase(const std::string& name)

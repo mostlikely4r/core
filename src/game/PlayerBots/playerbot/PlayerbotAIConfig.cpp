@@ -1079,12 +1079,12 @@ bool PlayerbotAIConfig::openLog(std::string fileName, char const* mode, bool has
 
 
     file = fopen((m_logsDir + fileName).c_str(), mode);
-    fileOpen = true;
+    fileOpen = file != nullptr;
 
     logFileIt->second.first = file;
     logFileIt->second.second = fileOpen;
 
-    return true;
+    return fileOpen;
 }
 
 void PlayerbotAIConfig::log(std::string fileName, const char* str, ...)

@@ -23,6 +23,7 @@
 #include "Bag.h"
 #include "ObjectMgr.h"
 #include "ObjectGuid.h"
+#include "playerbot/MemoryMonitor.h"
 #include "Opcodes.h"
 #include "WorldPacket.h"
 #include "Database/DatabaseEnv.h"
@@ -189,6 +190,8 @@ bool ItemCanGoIntoBag(ItemPrototype const* pProto, ItemPrototype const* pBagProt
 
 Item::Item() : loot(nullptr)
 {
+    sMemoryMonitor.Count(OBJECT_COUNTER_ITEM, 1);
+
     m_objectType |= TYPEMASK_ITEM;
     m_objectTypeId = TYPEID_ITEM;
 #if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_8_4
@@ -202,6 +205,11 @@ Item::Item() : loot(nullptr)
     mb_in_trade = false;
     m_lootState = ITEM_LOOT_NONE;
     generatedLoot = false;
+}
+
+Item::~Item()
+{
+    sMemoryMonitor.Count(OBJECT_COUNTER_ITEM, -1);
 }
 
 bool Item::Create(uint32 guidlow, uint32 itemid, ObjectGuid ownerGuid)

@@ -1258,6 +1258,35 @@ int32 TravelMgr::GetAreaLevel(uint32 area_id)
     return areaLevels[area_id];
 }
 
+std::string TravelMgr::GetCacheCensus() const
+{
+    uint32 destinations = 0;
+    uint32 destinationKeys = 0;
+    for (auto& purpose : destinationMap)
+        for (auto& entry : purpose.second)
+        {
+            ++destinationKeys;
+            destinations += entry.second.size();
+        }
+
+    uint32 populated = 0;
+    for (uint32 mapId = 0; mapId < 1024; ++mapId)
+        for (uint32 gx = 0; gx < 64; ++gx)
+            for (uint32 gy = 0; gy < 64; ++gy)
+                if (populatedGrids[mapId][gx][gy])
+                    ++populated;
+
+    std::ostringstream out;
+    out << "mem travel: destinations=" << destinations << " destKeys=" << destinationKeys
+        << " points=" << pointsMap.size()
+        << " fish=" << fishPoints.size()
+        << " areaLevels=" << areaLevels.size()
+        << " transfers=" << mapTransfersMap.size()
+        << " badMmap=" << badMmap.size()
+        << " populatedGrids=" << populated;
+    return out.str();
+}
+
 void TravelMgr::LoadAreaLevels()
 {
     if (!areaLevels.empty())
@@ -1560,6 +1589,7 @@ void TravelMgr::LoadQuestTravelTable()
     sPlayerbotAIConfig.openLog("travel_map.csv", "w");
     sPlayerbotAIConfig.openLog("quest_map.csv", "w");
     sPlayerbotAIConfig.openLog("activity_pid.csv", "w");
+    sPlayerbotAIConfig.openLog("longrun.csv", "w");
     sPlayerbotAIConfig.openLog("deaths.csv", "w");
     sPlayerbotAIConfig.openLog("player_paths.csv", "w");
     sPlayerbotAIConfig.openLog("travel_destinations.csv", "w");
@@ -1572,8 +1602,8 @@ void TravelMgr::LoadQuestTravelTable()
         out << "Timestamp,";
 
         out << "sWorld.GetCurrentDiff(),";
-        out << "sWorld.GetCurrentDiff(),";
-        out << "sWorld.GetCurrentDiff(),";
+        out << "sWorld.GetAverageDiff(),";
+        out << "wantedDiff,";
         out << "virtualMemUsedByMe" << ",";
         out << "activityPercentage,";
         out << "activityPercentageMod,";
@@ -1601,9 +1631,85 @@ void TravelMgr::LoadQuestTravelTable()
         out << "totalGold,";
         out << "avarageGold,";
         out << "totalavarageGearScore,";
-        out << "avarageGearScore";
+        out << "avarageGearScore,";
+        out << "dbQueue";
 
         sPlayerbotAIConfig.log("activity_pid.csv", out.str().c_str());
+    }
+
+    if (sPlayerbotAIConfig.hasLog("longrun.csv"))
+    {
+        std::ostringstream out;
+
+        out << "time,";
+        out << "uptime,";
+        out << "diff,";
+        out << "diffAvg,";
+        out << "diffMax,";
+        out << "setpoint,";
+        out << "pidP,";
+        out << "pidI,";
+        out << "pidD,";
+        out << "pidOut,";
+        out << "actBeforeClamp,";
+        out << "actFinal,";
+        out << "actOverride,";
+        out << "botsOnline,";
+        out << "botsActive,";
+
+        for (uint32 i = 0; i < 19; ++i)
+            out << "pri" << i << ",";
+
+        out << "botAgeMean,";
+        out << "logins,";
+        out << "logouts,";
+        out << "msSessions,";
+        out << "msAuctions,";
+        out << "msMapSystem,";
+        out << "msAsyncQueries,";
+        out << "msBotManager,";
+        out << "msTerrain,";
+        out << "msOther,";
+        out << "msTotal,";
+        out << "ticks,";
+        out << "top1MapId,top1Inst,top1Ms,";
+        out << "top2MapId,top2Inst,top2Ms,";
+        out << "top3MapId,top3Inst,top3Ms,";
+        out << "mapsLoaded,";
+        out << "instancesLoaded,";
+        out << "continentInstances,";
+        out << "creatures,";
+        out << "pets,";
+        out << "totems,";
+        out << "tempSummons,";
+        out << "gameobjects,";
+        out << "items,";
+        out << "corpses,";
+        out << "dynObjects,";
+        out << "auctions,";
+        out << "groups,";
+        out << "dbQueue,";
+        out << "aiValues,";
+        out << "aiTriggers,";
+        out << "aiActions,";
+        out << "aiSampleN,";
+        out << "perfMetricKeys,";
+        out << "perfMetricEntries,";
+        out << "privateMB,";
+        out << "workingSetMB,";
+        out << "pageFaults,";
+        out << "heapBusyMB,";
+        out << "heapFreeMB,";
+        out << "heapPrivateMB,";
+        out << "heapPrivateRegions,";
+        out << "heapMode,";
+        out << "heapWalkMs,";
+        out << "gridsLoadedNow,";
+        out << "gridsEver,";
+        out << "travelCensus,";
+        out << "marker";
+
+        sPlayerbotAIConfig.log("longrun.csv", "%s", out.str().c_str());
     }
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading travel nodes.");

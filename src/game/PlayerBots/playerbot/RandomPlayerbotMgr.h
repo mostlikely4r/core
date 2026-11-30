@@ -53,6 +53,10 @@ public:
     void reset();
    
     double calculate(double setpoint, double pv);
+    double GetP() const;
+    double GetI() const;
+    double GetD() const;
+    double GetOutput() const;
     ~botPID();
 
 private:
@@ -232,8 +236,11 @@ public:
         std::list<std::string> HandleConsoleReload(std::string param);
         std::list<std::string> HandleConsoleUpdate(std::string param);
         std::list<std::string> HandleConsolePid(std::string param);
+        std::list<std::string> HandleConsoleActivity(std::string param);
         std::list<std::string> HandleConsoleDiff(std::string param);
         std::list<std::string> HandleConsoleCpu(std::string param);
+        std::list<std::string> HandleConsoleMem(std::string param);
+        std::list<std::string> HandleConsoleGrid(std::string param);
         std::list<std::string> HandleConsoleCleanMap(std::string param);
         std::list<std::string> HandleConsoleLoginDebug(std::string param);
         std::list<std::string> HandleConsolePathCheck(std::string param);
@@ -248,6 +255,7 @@ public:
     public:
         static std::string GetCommandTexts(const std::string& command);
         static std::unordered_map<std::string, std::string> GetCommandTexts();
+        std::pair<uint32, uint32> GetPerformanceMetricCensus();
         std::list<std::string> HandleRandomizeFirst(Player* bot);
         std::list<std::string> HandleUpdateGearSpells(Player* bot);
         std::list<std::string> HandleRefresh(Player* bot);

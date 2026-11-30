@@ -49,6 +49,7 @@
 #include <G3D/Quat.h>
 #include "Geometry.h"
 #include "Utilities/Random.h"
+#include "playerbot/MemoryMonitor.h"
 
 bool QuaternionData::isUnit() const
 {
@@ -89,10 +90,14 @@ GameObject::GameObject() : SpellCaster(),
     m_rotation = 0;
     m_playerGroupId = 0;
     m_summonTarget = ObjectGuid();
+
+    sMemoryMonitor.Count(OBJECT_COUNTER_GAMEOBJECT, 1);
 }
 
 GameObject::~GameObject()
 {
+    sMemoryMonitor.Count(OBJECT_COUNTER_GAMEOBJECT, -1);
+
     // set current spells as deletable
     for (uint32 i = 0; i < CURRENT_MAX_SPELL; ++i)
     {

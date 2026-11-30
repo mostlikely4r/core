@@ -28,9 +28,12 @@
 #include "World.h"
 #include "ObjectMgr.h"
 #include "MapManager.h"
+#include "playerbot/MemoryMonitor.h"
 
 Corpse::Corpse(CorpseType type) : WorldObject(), loot(this), lootRecipient(nullptr), m_faction(nullptr)
 {
+    sMemoryMonitor.Count(OBJECT_COUNTER_CORPSE, 1);
+
     m_objectType |= TYPEMASK_CORPSE;
     m_objectTypeId = TYPEID_CORPSE;
 #if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_8_4
@@ -49,6 +52,8 @@ Corpse::Corpse(CorpseType type) : WorldObject(), loot(this), lootRecipient(nullp
 
 Corpse::~Corpse()
 {
+    sMemoryMonitor.Count(OBJECT_COUNTER_CORPSE, -1);
+
     if (m_currMap && (GetType() == CORPSE_BONES))
         GetMap()->RemoveBones(this);
 }

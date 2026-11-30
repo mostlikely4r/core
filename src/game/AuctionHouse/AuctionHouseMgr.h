@@ -195,6 +195,8 @@ class AuctionHouseMgr
 
         void Update();
 
+        uint32 GetTotalAuctionCount();
+
     private:
         AuctionHouseObject* MakeNewAuctionHouseObject();
         std::unordered_map<uint32, AuctionHouseObject*> m_mAuctionHouses;
