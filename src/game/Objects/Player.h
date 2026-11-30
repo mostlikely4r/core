@@ -46,6 +46,7 @@
 #include <functional>
 #include <shared_mutex>
 #include <mutex>
+#include "nonstd/shared_mutex.hpp"
 
 struct Mail;
 struct ItemPrototype;
@@ -430,7 +431,7 @@ enum PlayerCheatOptions : uint16
     PLAYER_CHEAT_TRIGGER_PASS      = 0x100,
     PLAYER_CHEAT_IGNORE_TRIGGERS   = 0x200,
     PLAYER_CHEAT_DEBUG_TARGET_INFO = 0x400,
-    PLAYER_CHEAT_FIXED_Z           = 0x800,
+    PLAYER_CHEAT_DISABLE_GRAVITY   = 0x800,
 };
 
 typedef std::map<uint32, QuestStatusData> QuestStatusMap;
@@ -819,7 +820,7 @@ class Player final: public Unit
         void SetGMVisible(bool on, bool notify = false);
 
         void SetCheatFly(bool on, bool notify = false);
-        void SetCheatFixedZ(bool on, bool notify = false);
+        void SetCheatGravity(bool on, bool notify = false);
         void SetCheatBeastmaster(bool on, bool notify = false);
         void SetCheatGod(bool on, bool notify = false);
         void SetCheatNoCooldown(bool on, bool notify = false);
@@ -1760,7 +1761,7 @@ class Player final: public Unit
 
         // currently visible objects at player client
         ObjectGuidSet m_visibleGUIDs;
-        mutable std::shared_timed_mutex m_visibleGUIDs_lock;
+        mutable nonstd::shared_mutex m_visibleGUIDs_lock;
         std::map<ObjectGuid, bool> m_visibleGobjQuestActivated;
         mutable std::mutex m_visibleGobjsQuestAct_lock;
 
