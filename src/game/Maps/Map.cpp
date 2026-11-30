@@ -1343,8 +1343,26 @@ void Map::Update(uint32 t_diff)
         additionnalWaitTime = WorldTimer::getMSTime();
 
         sMapMgr.MarkContinentUpdateFinished();
+
+        uint32 const barrierStart = WorldTimer::getMSTime();
+        uint32 const barrierLimit = sWorld.getConfig(CONFIG_UINT32_INTERVAL_MAPUPDATE) * 10;
+
         while (!sMapMgr.waitContinentUpdateFinishedUntil(start + std::chrono::milliseconds(sWorld.getConfig(CONFIG_UINT32_INTERVAL_MAPUPDATE))))
         {
+            if (WorldTimer::getMSTimeDiff(barrierStart, WorldTimer::getMSTime()) > barrierLimit)
+            {
+                static uint32 lastBarrierWarning = 0;
+                if (!lastBarrierWarning || WorldTimer::getMSTimeDiff(lastBarrierWarning, WorldTimer::getMSTime()) > 60000)
+                {
+                    lastBarrierWarning = WorldTimer::getMSTime();
+                    sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                        "Continent update barrier unfinished on map %u after %ums (marked %d of %d) - breaking out to keep the world running.",
+                        GetId(), WorldTimer::getMSTimeDiff(barrierStart, WorldTimer::getMSTime()),
+                        sMapMgr.GetContinentUpdateFinishedCount(), sMapMgr.GetContinentUpdateExpectedCount());
+                }
+                break;
+            }
+
             start = std::chrono::high_resolution_clock::now();
 
             UpdateSessionsMovementAndSpellsIfNeeded();

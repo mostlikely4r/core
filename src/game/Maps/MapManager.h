@@ -186,6 +186,8 @@ class MapManager : public MaNGOS::Singleton<MapManager, MaNGOS::ClassLevelLockab
         void CancelDelayedPlayerTeleport(Player *player);
         void MarkContinentUpdateFinished();
         bool IsContinentUpdateFinished() const;
+        int GetContinentUpdateFinishedCount() const { return i_continentUpdateFinished.load(); }
+        int GetContinentUpdateExpectedCount() const { return i_maxContinentThread; }
 
         bool waitContinentUpdateFinishedFor(std::chrono::milliseconds time) const;
         bool waitContinentUpdateFinishedUntil(std::chrono::high_resolution_clock::time_point time) const;

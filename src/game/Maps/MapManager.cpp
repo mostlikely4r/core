@@ -1431,7 +1431,7 @@ void MapManager::MarkContinentUpdateFinished()
 
 bool MapManager::IsContinentUpdateFinished() const
 {
-    return i_continentUpdateFinished == i_maxContinentThread;
+    return i_continentUpdateFinished >= i_maxContinentThread;
 }
 
 bool MapManager::waitContinentUpdateFinishedFor(std::chrono::milliseconds time) const
