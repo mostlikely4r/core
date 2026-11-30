@@ -346,7 +346,7 @@ PlayerSocial* SocialMgr::LoadFromDB(std::unique_ptr<QueryResult> result, ObjectG
 
 bool SocialMgr::HasFriend(uint32 playerLowGuid, ObjectGuid friendGuid)
 {
-    std::shared_lock<std::shared_timed_mutex> guard(_socialMapLock);
+    std::shared_lock<nonstd::shared_mutex> guard(_socialMapLock);
     auto itr = m_socialMap.find(playerLowGuid);
     if (itr != m_socialMap.end())
         return itr->second.HasFriend(friendGuid);
