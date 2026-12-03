@@ -3961,6 +3961,7 @@ bool RandomPlayerbotMgr::HandlePlayerbotConsoleCommand(ChatHandler* handler, cha
     handlers["mem"] = &RandomPlayerbotMgr::HandleConsoleMem;
     handlers["grid"] = &RandomPlayerbotMgr::HandleConsoleGrid;
     handlers["activity"] = &RandomPlayerbotMgr::HandleConsoleActivity;
+    handlers["history"] = &RandomPlayerbotMgr::HandleConsoleHistory;
 #ifdef GenerateBotTests
     handlers["travelsample"] = &RandomPlayerbotMgr::HandleConsoleTravelSample;
     handlers["traveltrace"] = &RandomPlayerbotMgr::HandleConsoleTravelTrace;
@@ -4154,6 +4155,8 @@ void RandomPlayerbotMgr::OnPlayerLogout(Player* player)
 void RandomPlayerbotMgr::OnBotLoginInternal(Player * const bot)
 {
     sLog.Out(LOG_BASIC, LOG_LVL_DETAIL, "%u/%d Bot %s logged in", GetPlayerbotsAmount(), sRandomPlayerbotMgr.GetMaxAllowedBotCount(), bot->GetName());
+
+    ApplyActionHistorySize(bot);
 
 #ifdef GenerateBotTests
     uint32 botGuid = bot->GetGUIDLow();
@@ -4913,6 +4916,7 @@ std::unordered_map<std::string, std::string> RandomPlayerbotMgr::GetCommandTexts
         {"diff", "Show server performance metrics.\nUsage: diff [player_diff] [empty_diff]"},
         {"cpu", "Show detailed map/continent CPU profiling.\nUsage: cpu"},
         {"stats", "Print bot statistics.\nUsage: stats"},
+        {"history", "Set per-bot action history size (0 = off).\nUsage: history <off|on|N> | history <botname> <off|on|N> (on = configured size, or 64 when unset)"},
         {"update", "Trigger immediate bot AI update.\nUsage: update"},
         {"pid", "Adjust PID controller values.\nUsage: pid p i d"},
         {"clean map", "Unload and reload map files.\nUsage: clean map"},
@@ -5079,6 +5083,110 @@ std::list<std::string> RandomPlayerbotMgr::HandleConsoleReset(std::string param)
     sRandomPlayerbotMgr.eventCache.clear();
     std::string msg = "Random bots were reset for all players. Please restart the Server.";
     messages.push_back(msg);
+    return messages;
+}
+
+uint32 RandomPlayerbotMgr::ResolveActionHistorySize(Player* bot)
+{
+    uint32 stored = GetEventValue(bot->GetGUIDLow(), "action_history");
+    if (!stored)
+        return sPlayerbotAIConfig.actionHistorySize;
+
+    return stored - 1;
+}
+
+void RandomPlayerbotMgr::ApplyActionHistorySize(Player* bot)
+{
+    if (PlayerbotAI* ai = bot->GetPlayerbotAI())
+        ai->SetActionHistorySize(ResolveActionHistorySize(bot));
+}
+
+std::list<std::string> RandomPlayerbotMgr::HandleConsoleHistory(std::string param)
+{
+    std::list<std::string> messages;
+
+    std::vector<std::string> tokens;
+    std::string current;
+    for (char c : param)
+    {
+        if (c == ' ' || c == '\t')
+        {
+            if (!current.empty())
+            {
+                tokens.push_back(current);
+                current.clear();
+            }
+            continue;
+        }
+
+        current += c;
+    }
+
+    if (!current.empty())
+        tokens.push_back(current);
+
+    if (tokens.empty() || tokens.size() > 2)
+    {
+        uint32 on = 0, total = 0;
+        ForEachPlayerbot([&](Player* bot)
+        {
+            total++;
+            if (bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->GetActionHistorySize())
+                on++;
+        });
+
+        messages.push_back("Usage: history <off|on|N> | history <botname> <off|on|N> (on = configured size, or 64 when unset)");
+        messages.push_back("Action history enabled on " + std::to_string(on) + " / " + std::to_string(total) + " bots (global default " + std::to_string(sPlayerbotAIConfig.actionHistorySize) + ").");
+        return messages;
+    }
+
+    std::string name = "%";
+    std::string setting = tokens[0];
+    if (tokens.size() == 2)
+    {
+        name = tokens[0];
+        setting = tokens[1];
+    }
+
+    int size = -1;
+    if (setting == "off")
+        size = 0;
+    else if (setting == "on")
+        size = sPlayerbotAIConfig.actionHistorySize ? (int)sPlayerbotAIConfig.actionHistorySize : 64;
+    else if (!setting.empty() && setting.find_first_not_of("0123456789") == std::string::npos)
+        size = atoi(setting.c_str());
+    else
+    {
+        messages.push_back("Unknown setting: " + setting);
+        messages.push_back("Usage: history <off|on|N> | history <botname> <off|on|N> (on = configured size, or 64 when unset)");
+        return messages;
+    }
+
+    if (size < 0)
+        size = 0;
+
+    if (size > 10000)
+        size = 10000;
+
+    uint32 stored = (uint32)size + 1;
+    uint32 applied = 0;
+
+    ForEachPlayerbot([&](Player* bot)
+    {
+        const char* botName = bot->GetName();
+        if (name != "%" && (!botName || std::string(botName).find(name) != 0))
+            return;
+
+        if (ResolveActionHistorySize(bot) != (uint32)size)
+            SetEventValue(bot->GetGUIDLow(), "action_history", stored, 0xFFFFFFFF);
+
+        if (PlayerbotAI* ai = bot->GetPlayerbotAI())
+            ai->SetActionHistorySize((uint32)size);
+
+        applied++;
+    });
+
+    messages.push_back("Action history = " + std::to_string(size) + " for " + std::to_string(applied) + " bot(s).");
     return messages;
 }
 

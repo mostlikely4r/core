@@ -195,6 +195,11 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
         engines[e]->Init();
     }
 
+    engines[(uint8)BotState::BOT_STATE_COMBAT]->AddActionExecutionListener(new ActionHistoryListener(this, false));
+    engines[(uint8)BotState::BOT_STATE_NON_COMBAT]->AddActionExecutionListener(new ActionHistoryListener(this, false));
+    engines[(uint8)BotState::BOT_STATE_DEAD]->AddActionExecutionListener(new ActionHistoryListener(this, false));
+    engines[(uint8)BotState::BOT_STATE_REACTION]->AddActionExecutionListener(new ActionHistoryListener(this, true));
+
     currentEngine = engines[(uint8)BotState::BOT_STATE_NON_COMBAT];
     currentState = BotState::BOT_STATE_NON_COMBAT;
 
@@ -1008,6 +1013,62 @@ const Action* PlayerbotAI::GetLastExecutedAction(BotState state) const
     return nullptr;
 }
 
+void PlayerbotAI::SetActionHistorySize(uint32 size)
+{
+    actionHistorySize = size;
+
+    if (!size)
+        actionHistory.clear();
+    else
+        while (actionHistory.size() > size)
+            actionHistory.pop_front();
+}
+
+void PlayerbotAI::RecordActionHistory(Action* action, bool executed, bool reaction, uint32 elapsedMs)
+{
+    if (!actionHistorySize || !action)
+        return;
+
+    ActionHistoryEntry entry;
+    entry.tick = aiTick;
+    entry.timeMs = WorldTimer::getMSTime();
+    entry.elapsedMs = elapsedMs;
+    entry.action = action->getName();
+    entry.executed = executed;
+    entry.reaction = reaction;
+
+    if (Value<Unit*>* targetValue = aiObjectContext->GetValue<Unit*>("current target"))
+    {
+        if (Unit* target = targetValue->Get())
+            entry.targetCounter = target->GetGUIDLow();
+    }
+
+    entry.mapId = bot->GetMapId();
+    entry.x = bot->GetPositionX();
+    entry.y = bot->GetPositionY();
+    entry.z = bot->GetPositionZ();
+
+    actionHistory.push_back(entry);
+
+    while (actionHistory.size() > actionHistorySize)
+        actionHistory.pop_front();
+}
+
+bool ActionHistoryListener::Before(Action* action, const Event& event)
+{
+    starts.push_back(WorldTimer::getMSTime());
+    return true;
+}
+
+void ActionHistoryListener::After(Action* action, bool executed, const Event& event)
+{
+    uint32 startMs = starts.empty() ? WorldTimer::getMSTime() : starts.back();
+    if (!starts.empty())
+        starts.pop_back();
+
+    ai->RecordActionHistory(action, executed, reaction, WorldTimer::getMSTimeDiff(startMs, WorldTimer::getMSTime()));
+}
+
 bool PlayerbotAI::IsImmuneToSpell(uint32 spellId) const
 {
     for (std::list<uint32>::iterator i = sPlayerbotAIConfig.immuneSpellIds.begin(); i != sPlayerbotAIConfig.immuneSpellIds.end(); ++i)
@@ -1442,6 +1503,8 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 {
     if (bot->IsBeingTeleported() || !bot->IsInWorld())
         return;
+
+    aiTick++;
 
     std::unique_ptr<PerformanceMonitorOperation> pmo;
 

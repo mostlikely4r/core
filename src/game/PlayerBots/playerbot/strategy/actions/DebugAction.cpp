@@ -42,6 +42,8 @@ bool DebugAction::Execute(Event& event)
     
     if (text == "help" || text.find("help ") == 0)
         return HandleDebugHelp(event, requester, text, isMod);
+    else if (text.find("history") == 0)
+        return HandleHistory(event, requester, text);
     else if (text == "avoid scan" && isMod)
         return HandleAvoidScan(event, requester, text);
     else if (text.find("avoid add") == 0 && isMod)
@@ -199,6 +201,52 @@ bool DebugAction::Execute(Event& event)
     return true;
 }
 
+bool DebugAction::HandleHistory(Event& event, Player* requester, const std::string& text)
+{
+    const std::deque<ActionHistoryEntry>& history = ai->GetActionHistory();
+
+    size_t limit = 20;
+    std::string param = text.size() > 8 ? text.substr(8) : "";
+    size_t firstNonSpace = param.find_first_not_of(" \t");
+    if (firstNonSpace != std::string::npos)
+    {
+        param = param.substr(firstNonSpace);
+        if (!param.empty() && param.find_first_not_of("0123456789") == std::string::npos)
+            limit = (size_t)atoi(param.c_str());
+    }
+
+    ai->TellPlayerNoFacing(requester, std::string("=== history ") + bot->GetName() + " (" + std::to_string(bot->GetGUIDLow()) + ") ===");
+    ai->TellPlayerNoFacing(requester, "size=" + std::to_string(ai->GetActionHistorySize()) + " entries=" + std::to_string(history.size()) + " tick=" + std::to_string(ai->GetAITick()));
+
+    if (history.empty())
+    {
+        ai->TellPlayerNoFacing(requester, "(empty - enable with '.rndbot history on' or 'cdebug history on')");
+        return true;
+    }
+
+    uint32 now = WorldTimer::getMSTime();
+    size_t startIdx = history.size() > limit ? history.size() - limit : 0;
+
+    for (size_t i = startIdx; i < history.size(); ++i)
+    {
+        const ActionHistoryEntry& entry = history[i];
+
+        std::ostringstream line;
+        line << "  t" << entry.tick
+             << " " << (WorldTimer::getMSTimeDiff(entry.timeMs, now) / 1000) << "s ago"
+             << (entry.reaction ? " [reaction]" : "")
+             << " " << entry.action
+             << " " << (entry.executed ? "OK" : "FAILED")
+             << " " << entry.elapsedMs << "ms"
+             << " target=" << entry.targetCounter
+             << " pos=" << (int)entry.x << "," << (int)entry.y << "," << (int)entry.z
+             << " map " << entry.mapId;
+        ai->TellPlayerNoFacing(requester, line.str());
+    }
+
+    return true;
+}
+
 bool DebugAction::HandleDebugHelp(Event& event, Player* requester, const std::string& text, bool isMod)
 {
     std::string cmd = text;
@@ -215,7 +263,7 @@ bool DebugAction::HandleDebugHelp(Event& event, Player* requester, const std::st
         ai->TellPlayer(requester, "=== Debug Commands ===");
         ai->TellPlayer(requester, "Usage: debug help <command>");
         ai->TellPlayer(requester, "");
-        ai->TellPlayer(requester, "General: position, quest, values, level, who, stats, spells");
+        ai->TellPlayer(requester, "General: position, quest, values, level, who, stats, spells, history");
         ai->TellPlayer(requester, "Movement: route, path, distance, teleport, zone");
         ai->TellPlayer(requester, "Info: target, movement, corpse, logouttime, taxi");
         ai->TellPlayer(requester, "Interaction: npc, go, rpg, travel, loot, trade, mail");
@@ -982,6 +1030,16 @@ bool DebugAction::HandleDebugHelp(Event& event, Player* requester, const std::st
         ai->TellPlayer(requester, "  - Path type and point count");
         ai->TellPlayer(requester, "  - Distance reached vs total distance");
         ai->TellPlayer(requester, "  - Suggested fixes");
+    }
+    else if (cmd == "history")
+    {
+        ai->TellPlayer(requester, "=== debug history ===");
+        ai->TellPlayer(requester, "Recent action history for this bot (ring buffer).");
+        ai->TellPlayer(requester, "");
+        ai->TellPlayer(requester, "Usage: cdebug history [count]");
+        ai->TellPlayer(requester, "");
+        ai->TellPlayer(requester, "Enable it with '.rndbot history on|N' or AiPlayerbot.ActionHistorySize.");
+        ai->TellPlayer(requester, "'on' uses the configured size, or 64 when that is 0.");
     }
     else
     {

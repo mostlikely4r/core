@@ -957,6 +957,9 @@ AiPlayerbot.UseKnockback = 1
 
 AiPlayerbot.PerfMonEnabled = 0
 
+# Default action logging history for cdebug history.
+#AiPlayerbot.ActionHistorySize = 0
+
 
 ##################################################################################
 #                                                                                #
